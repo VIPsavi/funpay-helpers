@@ -1,0 +1,16 @@
+[package]
+name = "prilavok"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+wry = "0.52"
+tao = "0.34"
+ureq = "2"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+lto = true
+strip = true

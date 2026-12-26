@@ -1,0 +1,118 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(circle at 80% 90%,#0f2a20,#090b09 60%);color:#f2f5ee;font:14px "Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit;background:#171b16;border:1px solid #2b3128;border-radius:10px;padding:7px 12px}button{cursor:pointer}
+nav{display:flex;gap:6px;padding:7px 10px;height:50px;flex:none;align-items:center}.on{background:#c5f546;color:#10130c;border-color:#c5f546}
+.logo{width:34px;height:34px;border:3px solid #c5f546;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#c5f546;margin-right:6px}
+main{flex:1;overflow:auto;padding:12px 24px;display:grid;grid-template-columns:2fr 1fr;gap:16px;align-content:start;animation:in .45s;transition:opacity .25s}.out main{opacity:0}.bar main{display:none}
+@keyframes in{from{opacity:0}}
+section{background:#11150fcc;border:1px solid #252b22;border-radius:16px;padding:16px}h2{margin:0 0 10px;font-size:15px}
+.big{font-size:40px;font-weight:800}small{color:#9aa592}svg{width:100%;height:190px}rect{fill:#c5f546}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row input{flex:1;min-width:90px}
+li{display:flex;gap:8px;margin:6px 0;align-items:center}ul{padding:0;margin:0}li span{flex:1}textarea{width:100%}
+#panel,main.pan>:not(#panel){display:none}main.pan>#panel{display:block;grid-column:1/-1}#plist li{cursor:pointer;border-bottom:1px solid #252b22;padding:6px 0}
+</style>
+<nav><div class="logo">П</div><button id="h" onclick="pan(false)">Сводка</button><button id="pb" onclick="pan(true)">Пульт</button><div id="accs" style="display:flex;gap:6px;flex:1;overflow:auto"></div></nav>
+<nav><button onclick="go('https://funpay.com/chat/')">Чаты</button><button onclick="go('https://funpay.com/orders/trade')">Продажи</button><button onclick="go('https://funpay.com/account/balance')">Баланс</button><button onclick="send('back')">←</button><button onclick="send('reload')">⟳</button></nav>
+<main>
+<section id="panel"><div class="row" style="margin:0 0 10px"><select id="pacc" style="background:#171b16;color:inherit;border-radius:10px" onchange="tab(view)"></select><button onclick="tab('chats')">Чаты</button><button onclick="tab('orders')">Заказы</button><button onclick="tab('lots')">Лоты</button><button onclick="tab(view)">Обновить</button></div>
+<small id="pmsg"></small><ul id="plist"></ul><div id="pbox"></div></section>
+<section><h2>Заработано за 30 дней</h2><div class="big" id="month"></div><small id="stat"></small><svg id="chart" viewBox="0 0 560 190" preserveAspectRatio="none"></svg>
+<div class="row"><input id="sum" type="number" min="1" placeholder="Сумма продажи, ₽"><input id="what" placeholder="Что продали"><button onclick="sale()">Записать продажу</button></div><ul id="sales"></ul></section>
+<div style="display:grid;gap:16px;align-content:start">
+<section><h2>Аккаунты</h2><ul id="list"></ul><div class="row"><input id="name" placeholder="Название аккаунта"><button onclick="addAcc()">Добавить</button></div></section>
+<section><h2>Быстрые ответы</h2><ul id="tpl"></ul><textarea id="text" rows="2" placeholder="Новый шаблон"></textarea><button onclick="addTpl()">Сохранить шаблон</button></section>
+<section><h2>Автоматика</h2>
+<label><input type="checkbox" id="bon" onchange="opt()"> Команды и авто-выдача</label><br><label><input type="checkbox" id="bup" onchange="opt()"> Авто-поднятие лотов</label>
+<textarea id="cmds" rows="3" onchange="opt()" placeholder="Команды: !help = Напишите, чем помочь"></textarea>
+<textarea id="auto" rows="3" onchange="opt()" placeholder="Выдача текстом: слово из лота = текст"></textarea>
+<textarea id="stock" rows="3" onchange="opt()" placeholder="Склад: слово из лота = один товар на строку"></textarea>
+<div class="row"><input id="tgt" type="password" onchange="opt()" placeholder="Токен Telegram-бота"><input id="tgc" onchange="opt()" placeholder="Ваш chat_id"></div>
+<h2 style="margin-top:12px">Журнал</h2><ul id="log"></ul></section>
+<small>Все данные хранятся только на этом компьютере.</small></div></main>
+<script>
+const raw=(c,i,a)=>window.ipc.postMessage([c,i,a].join('|'));let timer;
+function send(c,i='',a=''){if(c!=='open'&&c!=='home')return raw(c,i,a);
+ clearTimeout(timer);if(cur)raw('fade',cur,'');else document.body.classList.add('out');timer=setTimeout(()=>raw(c,i,a),250)}
+let data={accs:[{id:'1',name:'Основной'}],sales:[],tpl:['Здравствуйте! Да, товар в наличии.','Спасибо за покупку! Подтвердите, пожалуйста, заказ.']},cur='',last='1',news={};
+const $=i=>document.getElementById(i),save=()=>{send('save','',JSON.stringify(data));draw()};
+const el=(tag,text,fn)=>{const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;return e};
+function load(d){if(d)data=d;fill();draw();data.accs.forEach(a=>send('warm',a.id))}
+const go=u=>{const a=data.accs.find(a=>a.id===(cur||last))||data.accs[0];if(a)send('open',a.id,u)};
+function shown(id){cur=id;if(id){last=id;delete news[id]}document.body.className=id?'bar':'';draw()}
+function title(id,t){if(id!==cur&&/^\(\d+\)|нов|сообщ/i.test(t)){news[id]=1;draw()}}
+function addAcc(){const n=$('name').value.trim();if(!n)return;const id=String(Date.now());data.accs.push({id,name:n});$('name').value='';save();send('warm',id)}
+function addTpl(){const t=$('text').value.trim();if(!t)return;data.tpl.push(t);$('text').value='';save()}
+function sale(){const s=+$('sum').value;if(!(s>0))return $('sum').focus();data.sales.push({s,w:$('what').value.trim()||'Продажа',t:Date.now(),a:last});$('sum').value=$('what').value='';save()}
+function copy(t){const a=$('text'),old=a.value;a.value=t;a.select();document.execCommand('copy');a.value=old}
+function draw(){
+ $('h').className=cur?'':'on';
+ $('accs').replaceChildren(...data.accs.map(a=>{const b=el('button',a.name+(news[a.id]?' ●':''),()=>send('open',a.id));b.className=a.id===cur?'on':'';return b}));
+ $('list').replaceChildren(...data.accs.map(a=>{const li=el('li','');li.append(el('span',a.name),el('button','Открыть',()=>send('open',a.id)),el('button','✕',()=>{if(!confirm('Удалить аккаунт «'+a.name+'» и выйти из него?'))return;data.accs=data.accs.filter(x=>x!==a);send('close',a.id);save()}));return li}));
+ $('tpl').replaceChildren(...data.tpl.map((t,k)=>{const li=el('li',''),c=el('button','Копировать',()=>{copy(t);c.textContent='Скопировано'});li.append(el('span',t),c,el('button','✕',()=>{data.tpl.splice(k,1);save()}));return li}));
+ const day=t=>new Date(t).setHours(0,0,0,0),m=data.sales.filter(x=>Date.now()-x.t<30*864e5),total=a=>a.reduce((n,x)=>n+x.s,0),rub=n=>n.toLocaleString('ru')+' ₽';
+ $('month').textContent=rub(total(m));
+ $('stat').textContent='Сегодня: '+rub(total(m.filter(x=>day(x.t)===day(Date.now()))))+'. Продаж за 30 дней: '+m.length+'. За 24 часа: '+rub(total(m.filter(x=>Date.now()-x.t<864e5)))+', за неделю: '+rub(total(m.filter(x=>Date.now()-x.t<7*864e5)))+', за всё время: '+rub(total(data.sales));
+ const days=[...Array(14)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-13+i);return total(data.sales.filter(x=>day(x.t)===day(d)))}),max=Math.max(1,...days);
+ $('chart').innerHTML=days.map((v,i)=>`<rect x="${i*40+6}" y="${186-v/max*176-3}" width="28" height="${v/max*176+3}" rx="4"/>`).join('');
+ $('sales').replaceChildren(...data.sales.slice(-5).reverse().map(x=>{const li=el('li','');li.append(el('span',x.w),el('b',rub(x.s)),el('button','✕',()=>{data.sales.splice(data.sales.indexOf(x),1);save()}));return li}))}
+// автоматика
+const B=()=>data.bot||(data.bot={on:false,up:false,cmds:'',auto:'',stock:'',tgt:'',tgc:'',seen:{},msg:{},log:[]});
+function fill(){const b=B();$('bon').checked=b.on;$('bup').checked=b.up;['cmds','auto','stock','tgt','tgc'].forEach(k=>$(k).value=b[k]);logs()}
+function opt(){const b=B(),was=b.on;b.on=$('bon').checked;b.up=$('bup').checked;['cmds','auto','stock','tgt','tgc'].forEach(k=>b[k]=$(k).value);
+ if(was&&!b.on){b.seen={};b.msg={}}save()}
+function logs(){$('log').replaceChildren(...B().log.slice(-8).reverse().map(t=>el('li',t)))}
+function log(id,t){const b=B(),a=data.accs.find(a=>a.id===id),s=(a?a.name+': ':'')+t;
+ if(b.log.length&&b.log[b.log.length-1].endsWith(s))return;
+ b.log=[...b.log,new Date().toLocaleTimeString('ru')+' '+s].slice(-50);logs();if(b.tgt&&b.tgc)send('tg','',[b.tgt.trim(),b.tgc.trim(),s].join('\n'))}
+const rules=s=>s.split('\n').map((l,n)=>{const i=l.indexOf('=');return{n,k:l.slice(0,i).trim().toLowerCase(),v:l.slice(i+1).trim(),i}}).filter(r=>r.i>0&&r.k&&r.v);
+const say=(id,chat,text,note)=>send('say',id,JSON.stringify({chat,text,note}));
+function bot(id,json){const b=B();let m;try{m=JSON.parse(json)}catch(e){return}
+ if(m.k==='ui')return ui(id,m);
+ if(m.k==='log')return log(id,m.t);
+ if(m.k==='sent'){log(id,(m.ok?'Отправлено: ':'НЕ отправлено: ')+m.note);if(id===$('pacc').value&&chat)ask('history',{id:chat.id});return save()}
+ if(m.k!=='data'||!b.on)return;
+ const old=b.msg[id],now={};
+ m.chats.forEach(c=>{now[c.id]=c.msg;if(old&&old[c.id]!==c.msg){const r=rules(b.cmds).find(r=>r.k===c.last.toLowerCase());if(r)say(id,c.id,r.v,r.k+' для '+c.name)}});
+ b.msg[id]=now;
+ // первый проход только запоминает старые заказы
+ if(!b.seen[id])b.seen[id]=m.orders.filter(o=>o.paid).map(o=>o.id);
+ else m.orders.filter(o=>o.paid&&!b.seen[id].includes(o.id)).forEach(o=>{
+  const has=r=>o.title.toLowerCase().includes(r.k),st=rules(b.stock).find(has),r=st||rules(b.auto).find(has);
+  if(!r){b.seen[id].push(o.id);return log(id,'Заказ '+o.id+' без авто-выдачи')}
+  const c=m.chats.find(c=>c.name===o.buyer);if(!c)return log(id,'Заказ '+o.id+': чат покупателя не найден');
+  b.seen[id].push(o.id);
+  if(st){const l=b.stock.split('\n');l.splice(st.n,1);b.stock=l.join('\n');$('stock').value=b.stock}
+  say(id,c.id,r.v,'заказ '+o.id+(st?', товар «'+r.v+'»':''))});
+ save()}
+setInterval(()=>{if(B().on)data.accs.forEach(a=>send('tick',a.id))},20000);
+const raise=()=>{if(B().up)data.accs.forEach(a=>send('raise',a.id))};
+setTimeout(raise,30000);setInterval(raise,36e5);
+// пульт
+let view='chats',chat=null,lot=null;
+const ask=(a,x={})=>send('do',$('pacc').value,JSON.stringify({a,...x}));
+function pan(on){document.querySelector('main').classList.toggle('pan',on);
+ if(on){$('pacc').replaceChildren(...data.accs.map(a=>{const o=el('option',a.name);o.value=a.id;return o}));$('pacc').value=last;if(!$('pacc').value&&data.accs[0])$('pacc').value=data.accs[0].id;tab('chats')}
+ send('home')}
+function tab(v){view=v;chat=lot=null;$('plist').replaceChildren();$('pbox').replaceChildren();$('pmsg').textContent='Загрузка…';ask(v)}
+const row=(t,fn,...more)=>{const li=el('li','');li.append(el('span',t,fn),...more);return li};
+function ui(id,m){if(id!==$('pacc').value)return;
+ if(m.msg){$('pmsg').textContent=m.msg;if(m.a==='refund')ask('orders');return}
+ if(m.a==='chats'&&view==='chats'&&!chat){$('pmsg').textContent=m.list.length?'':'Чатов нет';
+  $('plist').replaceChildren(...m.list.map(c=>row((c.unread?'● ':'')+c.name+': '+c.last,()=>openChat(c))))}
+ if(m.a==='history'&&chat&&m.id===chat.id){$('pmsg').textContent=chat.name;$('plist').replaceChildren(...m.list.map(x=>row(x.who+': '+x.text)))}
+ if(m.a==='orders'&&view==='orders'){$('pmsg').textContent=m.list.length?'':'Заказов нет';
+  $('plist').replaceChildren(...m.list.map(o=>row([o.id,o.buyer,o.title,o.price,o.status].join(' · '),null,...(o.paid?[el('button','Возврат',()=>{if(confirm('Вернуть деньги по заказу '+o.id+'?'))ask('refund',{id:o.id})})]:[]))))}
+ if(m.a==='lots'&&view==='lots'&&!lot){$('pmsg').textContent=m.list.length?'Нажмите на лот, чтобы изменить':'Лотов нет';
+  $('plist').replaceChildren(...m.list.map(l=>row((l.off?'(выкл) ':'')+l.title+' · '+l.price,()=>{lot=l;$('pmsg').textContent='Открываю…';ask('lot',{id:l.id})})))}
+ if(m.a==='lot'&&lot&&m.id===lot.id){$('pmsg').textContent=lot.title;$('plist').replaceChildren();
+  const p=el('input',''),c=el('input',''),lb=el('label',' Включён'),d=el('div','');p.type='number';p.step='any';p.value=m.price;c.type='checkbox';c.checked=m.active;lb.prepend(c);d.className='row';
+  d.append(p,lb,el('button','Сохранить',()=>{if(+p.value>0){$('pmsg').textContent='Сохраняю…';ask('save',{id:m.id,price:p.value,active:c.checked})}}));$('pbox').replaceChildren(d)}}
+function openChat(c){chat=c;$('pmsg').textContent='Загрузка…';
+ const t=el('textarea',''),s=el('div',''),d=el('div','');t.rows=2;t.placeholder='Ответ';s.className=d.className='row';
+ s.append(...data.tpl.map(x=>el('button',x.slice(0,25),()=>t.value=x)));
+ d.append(el('button','Отправить',()=>{const v=t.value.trim();if(v){say($('pacc').value,c.id,v,'ответ для '+c.name);t.value=''}}));
+ $('pbox').replaceChildren(t,s,d);ask('history',{id:c.id})}
+setInterval(()=>{if(!cur&&document.querySelector('main.pan')){if(chat)ask('history',{id:chat.id});else if(view==='chats')ask('chats')}},10000);
+draw();send('ready');
+</script></html>
